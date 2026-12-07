@@ -369,67 +369,111 @@ def render_upload():
                 st.session_state.hashes[digest] = data["filename"]
                 st.session_state.last_upload = data
                 st.session_state.docs.append(data)
+                
                 st.toast("PDF uploaded and processed.", icon="✅")
+                st.rerun()
         render_doc_status()
     if st.session_state.last_upload:
         render_stats(st.session_state.last_upload)
 
 
+
 def render_sidebar():
     online = check_backend()
+
     with st.sidebar:
-        st.markdown('<div class="logo">📚 Cogni<span>vault</span></div>', unsafe_allow_html=True)
-        st.markdown('<div class="tagline">Your documents. Your intelligence. Zero digging.</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="logo">📚 Cogni<span>vault</span></div>',
+            unsafe_allow_html=True
+        )
+        st.markdown(
+            '<div class="tagline">Your documents. Your intelligence. Zero digging.</div>',
+            unsafe_allow_html=True
+        )
+
         if st.button("＋ New chat", type="primary", use_container_width=True):
             start_new_chat()
             st.rerun()
 
-        label, cls = ("API connected", "on") if online else ("API offline", "off")
-        st.markdown(f'<div class="status {cls}"><i></i>{label}</div>', unsafe_allow_html=True)
-        if not online and st.button("↻ Recheck connection", use_container_width=True):
+        label, cls = (
+            ("API connected", "on")
+            if online else ("API offline", "off")
+        )
+
+        st.markdown(
+            f'<div class="status {cls}"><i></i>{label}</div>',
+            unsafe_allow_html=True
+        )
+
+        if not online and st.button(
+            "↻ Recheck connection",
+            use_container_width=True
+        ):
             check_backend(force=True)
             st.rerun()
 
-        st.markdown('<div class="side-label">Recent chats</div>', unsafe_allow_html=True)
-        used = [(cid, c) for cid, c in st.session_state.chats.items() if c["messages"]]
+        st.markdown(
+            '<div class="side-label">Recent chats</div>',
+            unsafe_allow_html=True
+        )
+
+        used = [
+            (cid, chat)
+            for cid, chat in st.session_state.chats.items()
+            if chat["messages"]
+        ]
+
         if not used:
             st.caption("Your conversations will appear here.")
+
         for cid, chat in reversed(used):
             is_active = cid == st.session_state.current
             active = "▸ " if is_active else ""
-            if st.button(f"{active}💬 {chat['title']}", key=f"chat_{'on_' if is_active else ''}{cid}", use_container_width=True):
+
+            if st.button(
+                f"{active}💬 {chat['title']}",
+                key=f"chat_{'on_' if is_active else ''}{cid}",
+                use_container_width=True
+            ):
                 switch_chat(cid)
                 st.rerun()
 
-        st.markdown('<div class="side-label">Documents (this session)</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="side-label">Documents (this session)</div>',
+            unsafe_allow_html=True
+        )
+
         if not st.session_state.docs:
             st.caption("No uploads yet.")
-        for d in st.session_state.docs:
+
+        for doc in st.session_state.docs:
             st.markdown(
-                f'<div class="doc-pill"><b>📄 {html.escape(str(d["filename"]))}</b>'
+                f'<div class="doc-pill"><b>📄 '
+                f'{html.escape(str(doc["filename"]))}</b>'
                 f'<span class="dot">● Ready</span></div>',
-                unsafe_allow_html=True,
+                unsafe_allow_html=True
             )
 
-        st.markdown('<div class="side-label">Ask questions about</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="side-label">Ask questions about</div>',
+            unsafe_allow_html=True
+        )
 
         document_names = list(dict.fromkeys(
-            d["filename"] for d in st.session_state.docs
+            doc["filename"] for doc in st.session_state.docs
         ))
 
         if document_names:
             previous = st.session_state.get("selected_document")
 
-            default_index = (
-                document_names.index(previous)
-                if previous in document_names
-                else len(document_names) - 1
-            )
+            # Automatically select the latest uploaded document
+            # if the previous selection is no longer valid.
+            if previous not in document_names:
+                st.session_state["selected_document"] = document_names[-1]
 
             st.selectbox(
                 "Select a document",
                 options=document_names,
-                index=default_index,
                 key="selected_document"
             )
         else:
@@ -437,9 +481,16 @@ def render_sidebar():
             st.caption("Upload a PDF to select it.")
 
         with st.expander("Settings & about"):
-            st.write("Cognivault answers questions using the PDFs stored in your backend and shows the pages it used.")
+            st.write(
+                "Cognivault answers questions using the PDFs "
+                "stored in your backend and shows the pages it used."
+            )
             st.caption(f"API: {API_URL}")
-        st.markdown('<div class="side-label">Powered by Gemini ✦</div>', unsafe_allow_html=True)
+
+        st.markdown(
+            '<div class="side-label">Powered by Gemini ✦</div>',
+            unsafe_allow_html=True
+        )
 
 
 def render_welcome():
