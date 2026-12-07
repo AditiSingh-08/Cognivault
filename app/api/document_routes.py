@@ -38,12 +38,12 @@ async def upload_document(file: UploadFile = File(...)):
             detail="Only PDF files are allowed"
         )
 
-    # Step 2: Create a safe filename and unique document ID
+    # Step 2: Create safe filename and unique document ID
     filename = os.path.basename(file.filename)
     document_id = uuid.uuid4().hex
     file_path = os.path.join(UPLOAD_DIR, filename)
 
-    # Step 3: Read uploaded file
+    # Step 3: Read uploaded PDF
     content = await file.read()
 
     if not content:
@@ -79,11 +79,11 @@ async def upload_document(file: UploadFile = File(...)):
         pages = extract_text_from_pdf(file_path)
 
         total_pages = len(pages)
+
         total_characters = sum(
             len(page["text"]) for page in pages
         )
 
-        # Reject PDFs with no readable text
         if total_characters == 0:
             raise HTTPException(
                 status_code=422,
@@ -101,16 +101,32 @@ async def upload_document(file: UploadFile = File(...)):
         # Step 7: Load embedding model
         embeddings = load_embedding_model()
 
-        # Step 8: Generate vectors
-        chunk_texts = [chunk["text"] for chunk in chunks]
-        vectors = generate_embeddings(chunk_texts, embeddings)
+        # Step 8: Generate embeddings
+        chunk_texts = [
+            chunk["text"] for chunk in chunks
+        ]
+
+        vectors = generate_embeddings(
+            chunk_texts,
+            embeddings
+        )
 
         total_vectors = len(vectors)
+        total_chunks = len(chunks)
 
-        # Step 9: Create ChromaDB collection
+        # Step 9: Connect to ChromaDB
         collection = create_vector_store()
 
-        # Step 10: Store chunks, vectors, and metadata
+        # Step 10: Remove old chunks with the same filename
+        collection.delete(
+            where={"source": filename}
+        )
+
+        print(
+            f"Removed previous stored chunks for: {filename}"
+        )
+
+        # Step 11: Store the newly processed document
         total_stored = store_embeddings(
             collection,
             chunks,
@@ -118,7 +134,10 @@ async def upload_document(file: UploadFile = File(...)):
             document_id
         )
 
-        total_chunks = len(chunks)
+        print(
+            f"Successfully stored {total_stored} chunks "
+            f"for {filename}"
+        )
 
     except HTTPException:
         raise
@@ -129,7 +148,7 @@ async def upload_document(file: UploadFile = File(...)):
             detail=f"PDF processing failed: {str(error)}"
         )
 
-    # Step 11: Return processing summary
+    # Step 12: Return processing summary
     return {
         "filename": filename,
         "document_id": document_id,

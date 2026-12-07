@@ -50,13 +50,16 @@ async def ask_question(request: QuestionRequest):
             status_code=404,
             detail="No documents found. Upload a PDF first."
         )
+
     print("DOCUMENT FILTER RECEIVED:", request.document_name)
-    
+
     results = search_similar_chunks(
-        collection,
-        query_vector,
-        n_results=min(5, collection.count()),
-        source_filename=request.document_name
+        collection=collection,
+        query_vector=query_vector,
+        question=question,
+        n_results=10,
+        source_filename=request.document_name,
+        candidate_k=21
     )
 
     documents = results["documents"][0]
