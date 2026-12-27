@@ -72,6 +72,17 @@ async def ask_question(request: QuestionRequest):
         )
 
     context = "\n\n".join(documents)
+    print("\n========== RETRIEVED CONTEXT ==========")
+
+    for index, (document, metadata) in enumerate(
+        zip(documents, metadatas), start=1
+    ):
+        print(f"\nCHUNK {index}")
+        print("PAGE:", metadata.get("page"))
+        print("SECTION:", metadata.get("section"))
+        print("TEXT:", document)
+
+    print("\n========== END CONTEXT ==========\n")
 
     llm = load_llm()
 

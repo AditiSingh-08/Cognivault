@@ -39,65 +39,33 @@ def store_embeddings(collection, chunks, vectors, document_id):
 
 
 def tokenize(text):
-    """Convert text into lowercase word tokens."""
     return re.findall(r"\b[a-z0-9_]+\b", text.lower())
 
 
-def is_stage_question(question):
-    """Identify questions asking for stages, steps, or pipeline phases."""
-    pattern = r"\b(stages?|steps?|phases?|pipeline|workflow|sequence)\b"
-    return bool(re.search(pattern, question.lower()))
-
-
-def contains_section_heading(document):
+def is_comprehensive_question(question):
     """
-    Detect meaningful uppercase section headings.
-
-    Generic labels such as PARAMETERS and REQUIREMENTS
-    are excluded so they do not receive a ranking boost.
+    Identify questions that request complete coverage
+    of a document topic.
     """
-    section_keywords = (
-        "PREPARATION",
-        "CLEANING",
-        "FITTING",
-        "TRAINING",
-        "COMPARISON",
-        "EVALUATION",
-        "TRIAGE",
-        "PREDICTION",
-        "VALIDATION",
-        "PROCESSING"
+    patterns = [
+        r"\ball\b",
+        r"\bevery\b",
+        r"\bcomplete\b",
+        r"\bentire\b",
+        r"\blist\s+(?:all|every)\b",
+        r"\bfunctions?\b",
+        r"\bstages?\b",
+        r"\bsteps?\b",
+        r"\bphases?\b",
+        r"\bcomponents?\b"
+    ]
+
+    question = question.lower()
+
+    return any(
+        re.search(pattern, question)
+        for pattern in patterns
     )
-
-    ignored_headings = {
-        "FUNCTION SIGNATURE",
-        "PARAMETERS",
-        "REQUIREMENTS",
-        "EXPECTED OUTPUT",
-        "RETURN VALUE",
-        "TASK",
-        "OBJECTIVE",
-        "PROBLEM STATEMENT",
-        "MAIN BLOCK"
-    }
-
-    for line in document.splitlines():
-        heading = line.strip()
-
-        if not heading:
-            continue
-
-        if heading.upper() in ignored_headings:
-            continue
-
-        if (
-            heading.isupper()
-            and len(heading.split()) <= 7
-            and any(keyword in heading for keyword in section_keywords)
-        ):
-            return True
-
-    return False
 
 
 def search_similar_chunks(
@@ -108,13 +76,13 @@ def search_similar_chunks(
     source_filename=None,
     candidate_k=21
 ):
-    # 1. Filter chunks by selected document.
+    # 1. Filter by selected document.
     filters = None
 
     if source_filename:
         filters = {"source": source_filename}
 
-    # 2. Fetch document chunks for keyword retrieval.
+    # 2. Fetch all chunks from the selected document.
     stored_data = collection.get(
         where=filters,
         include=["documents", "metadatas"]
@@ -133,7 +101,29 @@ def search_similar_chunks(
             "rrf_scores": [[]]
         }
 
-    # 3. Build BM25 keyword search.
+    # 3. Comprehensive retrieval.
+    # Return all chunks so the LLM can identify every
+    # relevant item instead of seeing only the top-ranked ones.
+    if is_comprehensive_question(question):
+        print("COMPREHENSIVE RETRIEVAL ACTIVATED")
+
+        ordered_indices = sorted(
+            range(len(ids)),
+            key=lambda i: (
+                metadatas[i].get("page", 0),
+                metadatas[i].get("chunk", 0)
+            )
+        )
+
+        return {
+            "ids": [[ids[i] for i in ordered_indices]],
+            "documents": [[documents[i] for i in ordered_indices]],
+            "metadatas": [[metadatas[i] for i in ordered_indices]],
+            "distances": [[None for _ in ordered_indices]],
+            "rrf_scores": [[0.0 for _ in ordered_indices]]
+        }
+
+    # 4. Normal hybrid retrieval.
     tokenized_documents = [
         tokenize(document) for document in documents
     ]
@@ -150,18 +140,6 @@ def search_similar_chunks(
         reverse=True
     )
 
-    print("\n========== BM25 DEBUG ==========")
-
-    for rank, index in enumerate(bm25_ranking[:10], start=1):
-        print(f"\nBM25 RESULT {rank}")
-        print("Score:", bm25_scores[index])
-        print("Page:", metadatas[index].get("page"))
-        print("Chunk:", metadatas[index].get("chunk"))
-        print("Text:", documents[index][:250])
-
-    print("\n================================")
-
-    # 4. Perform semantic search.
     semantic_count = min(candidate_k, len(ids))
 
     search_params = {
@@ -177,7 +155,7 @@ def search_similar_chunks(
     semantic_ids = semantic_results["ids"][0]
     semantic_distances = semantic_results["distances"][0]
 
-    # 5. Combine semantic and keyword rankings using RRF.
+    # 5. Reciprocal Rank Fusion.
     rrf_constant = 60
     fused_scores = {}
 
@@ -198,27 +176,12 @@ def search_similar_chunks(
             + 1 / (rrf_constant + rank)
         )
 
-    # 6. Give section headings an additional boost
-    # when the question asks for stages or steps.
-    if is_stage_question(question):
-        for index, document in enumerate(documents):
-            if contains_section_heading(document):
-                doc_id = ids[index]
-
-                fused_scores[doc_id] = (
-                    fused_scores.get(doc_id, 0) + 0.02
-                )
-
-    # 7. Rank unique document IDs.
     ranked_ids = sorted(
         fused_scores,
         key=fused_scores.get,
         reverse=True
-    )
+    )[:n_results]
 
-    ranked_ids = ranked_ids[:n_results]
-
-    # 8. Prepare final results.
     document_lookup = dict(zip(ids, documents))
     metadata_lookup = dict(zip(ids, metadatas))
     distance_lookup = dict(zip(semantic_ids, semantic_distances))
@@ -242,23 +205,6 @@ def search_similar_chunks(
         fused_scores[doc_id]
         for doc_id in ranked_ids
     ]
-
-    # 9. Print final retrieval results.
-    print("\n========== SECTION-AWARE HYBRID RETRIEVAL ==========")
-
-    for i, doc_id in enumerate(ranked_ids):
-        metadata = final_metadatas[i]
-
-        print(f"\nRESULT {i + 1}")
-        print("RRF Score:", final_scores[i])
-        print("Semantic Distance:", final_distances[i])
-        print("Source:", metadata.get("source"))
-        print("Page:", metadata.get("page"))
-        print("Chunk:", metadata.get("chunk"))
-        print("Section Heading:", contains_section_heading(final_documents[i]))
-        print("Text:", final_documents[i][:300])
-
-    print("\n====================================================")
 
     return {
         "ids": [ranked_ids],

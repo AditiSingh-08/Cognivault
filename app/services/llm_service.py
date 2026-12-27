@@ -8,7 +8,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 load_dotenv()
 
 PRIMARY_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
-FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")
+FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
 
 
 def create_model(model_name, api_key):
@@ -40,44 +40,114 @@ def load_llm():
 
 
 
+def load_extraction_llm():
+    """
+    Models for knowledge graph extraction only.
+
+    max_retries=1 means a single attempt: the extractor does its own
+    retries so that every request is counted by its rate limiter.
+    """
+
+    api_key = os.getenv("GOOGLE_API_KEY")
+
+    if not api_key:
+        raise ValueError("GOOGLE_API_KEY is missing from .env")
+
+    level = os.getenv("GEMINI_EXTRACTION_THINKING_LEVEL", "low")
+
+    def build(model_name):
+        options = {}
+
+        # thinking_level applies to Gemini 3 and later only.
+        if level and model_name.startswith(("gemini-3", "gemini-4")):
+            options["thinking_level"] = level
+
+        return ChatGoogleGenerativeAI(
+            model=model_name,
+            google_api_key=api_key,
+            streaming=False,
+            max_retries=1,
+            timeout=90,
+            **options
+        )
+
+    return {
+        "primary": build(PRIMARY_MODEL),
+        "fallback": build(FALLBACK_MODEL)
+    }
+
+
 def generate_answer(llm, question, context):
     """Generate a grounded, structured answer using retrieved document context."""
 
+
+
     prompt = f"""
-You are Cognivault, an intelligent document assistant.
+You are Cognivault, an intelligent document question-answering assistant.
 
-Your task is to answer questions accurately using ONLY the
-document context provided below.
+Your task is to answer the user's question using ONLY the
+retrieved context from the uploaded document.
 
-IMPORTANT INSTRUCTIONS:
+CORE RULES:
 
 1. Treat the provided context as the source of truth.
-2. Do not invent information or introduce facts from outside the document.
-3. When the question asks about stages, steps, phases, or a pipeline:
-   - Identify the relevant section headings in the context.
-   - Present each distinct stage separately.
-   - Preserve the original order described in the document.
-   - Use the document's actual section names.
-   - Explain what each stage does using its requirements,
-     function signatures, parameters, and return values where relevant.
-4. Do not mistake the MAIN BLOCK or overall objective for an
-   individual processing stage unless the document explicitly says so.
-5. Do not combine two distinct stages into one.
-6. If the context contains only some stages, explain those stages
-   and clearly identify which information is missing.
-7. Avoid repeating the same information in multiple stages.
-8. Use clear headings and numbered lists for multi-stage explanations.
-9. Keep technical names, function names, and parameter names
-   exactly as they appear in the document.
+2. Do not invent facts or use unsupported external knowledge.
+3. Understand the user's question before selecting relevant information.
+4. Focus on passages that directly answer the question.
+5. Ignore unrelated information even if it contains similar keywords.
+6. Preserve important technical terms, names, figures, dates,
+   formulas, and terminology exactly as provided.
+7. Avoid unnecessary repetition.
+8. Do not claim that the document says something unless
+   the provided context supports it.
 
-Context:
+ANSWERING GUIDELINES:
+
+1. For definition or conceptual questions:
+   Explain the concept clearly using the document's description.
+
+2. For procedural or workflow questions:
+   Present the steps in their original order, preserving
+   the document's actual section names where available.
+
+3. For comparison questions:
+   Organize the relevant similarities and differences clearly.
+
+4. For numerical or factual questions:
+   Preserve the original values, units, dates, and conditions.
+
+5. For questions about specific examples:
+   Use only the examples relevant to the question.
+
+6. For summary requests:
+   Summarize the main ideas without introducing unsupported details.
+
+7. If the retrieved context is incomplete:
+   Answer only the supported portion and clearly mention
+   what information is unavailable.
+
+8. If the context does not contain enough information:
+   Clearly state that the uploaded document does not provide
+   sufficient information to answer the question.
+
+RESPONSE STYLE:
+
+- Start with a direct answer.
+- Use headings, bullet points, or numbered lists when useful.
+- Keep explanations clear and structured.
+- Adjust the level of detail to the user's question.
+- Do not force every answer into a fixed format.
+
+DOCUMENT CONTEXT:
 {context}
 
-Question:
+USER QUESTION:
 {question}
 
-Answer:
+ANSWER:
 """
+
+
 
     models = [
         ("primary", llm["primary"]),
