@@ -4,19 +4,17 @@ from app.services.llm_service import load_llm
 print("Loading Gemini through LangChain...", flush=True)
 
 try:
-    llm = load_llm()
+    models = load_llm()
 
-    print("Model loaded successfully!", flush=True)
+    print("Models loaded successfully!", flush=True)
 
-    response = llm.invoke("Say hello in one sentence.")
+    for model_name in ("primary", "fallback"):
+        print(f"\nTesting {model_name} model...")
 
-    print("\nGemini response:")
+        response = models[model_name].invoke(
+            "Say hello in one sentence."
+        )
 
-    if isinstance(response.content, list):
-        for item in response.content:
-            if item.get("type") == "text":
-                print(item["text"])
-    else:
         print(response.content)
 
 except Exception as e:
