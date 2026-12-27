@@ -1,30 +1,55 @@
-data/*.pdf
+
 # Python
 __pycache__/
 *.py[cod]
 *.pyd
-
-# Virtual environment
-venv/
-.env
-.env.*
-
-# Allow an example environment template
-!.env.example
-
-# IDE
-.vscode/
-
-# Testing
 .pytest_cache/
 .coverage
 
-# Vector database
-chroma_db/
+# Virtual environments
+venv/
+.venv/
 
-# Uploaded documents
-data/uploads/
+# Environment secrets
+.env
+.env.*
+!.env.example
 
-# System files
+# IDE and system
+.vscode/
 .DS_Store
 Thumbs.db
+
+# Vector databases and local data
+chroma_db/
+chroma_db_backup_before_reset/
+data_backup_before_reset/
+data/uploads/
+data/*.pdf
+data/extraction_cache/
+data/partial_graphs/
+
+# Temporary/debug files
+check_chroma.py
+check_chunking.py
+clean_sample.py
+chunking_output.txt
+
+# Personal files
+*_Resume.docx
+
+# Streamlit local configuration/secrets
+.streamlit/secrets.toml
+
+# All generated runtime data
+data/chunks/
+data/knowledge_graphs/
+data/extraction_cache/
+data/partial_graphs/
+data/uploads/
+
+# Local database backups
+*_backup_before_reset/
+
+# Personal documents
+*.docx
